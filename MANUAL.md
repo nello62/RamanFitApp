@@ -297,6 +297,18 @@ overlay without modifying the data; **Subtract baseline** actually
 subtracts it from the working spectrum. The calculation respects the
 current analysis range.
 
+**Apply baseline to all spectra** (only enabled with 2+ spectra loaded)
+runs Preview+Subtract for every *other* loaded spectrum too, using the
+current Method and parameters, one after another (switching through
+them the same way "Spectra:" does) and returning to whichever spectrum
+was active when you clicked it. The baseline is computed fresh for each
+spectrum's own data — for Scattering, that means the amplitude (and the
+exponent too, if "Fit exponent" is checked) is fit independently per
+spectrum, not copied from the active one. A spectrum the computation
+fails on (e.g. Scattering's `x > 0` requirement) is skipped and counted
+as failed in the status message, not treated as a hard stop for the rest
+of the batch.
+
 ### Smoothing (Savitzky-Golay)
 
 Parameters: `Window length` (window length, odd, default 11), `Poly
@@ -469,10 +481,12 @@ a denominator/total as "undefined" rather than reporting `Inf`.
 - **Save fit figure...** — the main plot as PDF/PNG.
 - **Save data (.mat)...** — see the dedicated section below.
 - **Export all results...** — combines the results of every loaded
-  spectrum into a single file. The natural companion to **Fit all
-  spectra**: instead of switching to each spectrum in turn and exporting
-  it individually, this collects everything in one go. Spectra with no
-  fit yet are simply skipped. Choose the format in the save dialog:
+  spectrum into a single pair of files. The natural companion to **Fit
+  all spectra**: instead of switching to each spectrum in turn and
+  exporting it individually, this collects everything in one go.
+  Spectra with no fit yet are simply skipped. The save dialog only picks
+  the location and base name — **both** forms below are always written
+  together (same base name, `.csv` and `.mat`), not a choice of one:
   - **.csv** — a flat table, one row per fitted peak, with a **Spectrum**
     column giving each row's source filename.
   - **.mat** — a struct `results` with one field per spectrum (its

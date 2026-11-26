@@ -42,7 +42,9 @@ RamanFitApp('spectrum.txt') % load a file immediately
 - Baseline subtraction: **backcor**, **airPLS**, **SNIP**, or **APLS**;
   for UV-Vis spectra, also a **scattering power-law** background
   (`A·x^-n`, e.g. Rayleigh `n=4`) with an optional constant offset,
-  exponent either fixed or fit together with the amplitude.
+  exponent either fixed or fit together with the amplitude. **Apply
+  baseline to all spectra** computes and subtracts it fresh for every
+  other loaded spectrum too (not copied from the active one).
 - Savitzky-Golay smoothing and normalization (max=1 / area=1).
 - Peak shapes: Gaussian, Lorentzian, Pseudo-Voigt, Fano, Pearson VII,
   True Voigt — mixable per fit, each with optional per-parameter Fix and
@@ -62,9 +64,11 @@ RamanFitApp('spectrum.txt') % load a file immediately
   "Save session..."/"Load session..." persist and restore the whole
   in-progress workspace; "New session (clear all)" resets everything to
   start a fresh batch.
-- Export: results table as CSV (single spectrum, or combined as CSV/`.mat`
-  across every loaded spectrum), PDF/PNG figure, and a `.mat` file with
-  the raw/processed data and every fitted peak's parameters (+ errors).
+- Export: results table as CSV (single spectrum), or combined across
+  every loaded spectrum as **both** CSV and `.mat` in one go (no format
+  to pick — "Export all results..." always writes both), PDF/PNG
+  figure, and a `.mat` file with the raw/processed data and every
+  fitted peak's parameters (+ errors).
 
 See [`MANUAL.md`](MANUAL.md) for the full user manual.
 

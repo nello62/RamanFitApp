@@ -435,27 +435,36 @@ uibutton(tabPreprocess, 'push', 'Position', [5 398 sidebarW-30 28], ...
     'Text', 'Preview baseline', 'ButtonPushedFcn', @(s,e) onPreviewBaseline());
 uibutton(tabPreprocess, 'push', 'Position', [5 364 sidebarW-30 28], ...
     'Text', 'Subtract baseline', 'ButtonPushedFcn', @(s,e) onSubtractBaseline());
+% Computes and subtracts the baseline for every OTHER loaded spectrum too
+% (current Method/parameters, including Scattering's fitted exponent
+% re-fit fresh per spectrum, not copied from the active one) -- the
+% baseline-tab analogue of the Peaks tab's "Fit all spectra". Disabled
+% with fewer than 2 spectra loaded, same as that button (see
+% REGISTERLOADEDSPECTRUM/ONREMOVESPECTRUM/ONLOADSESSION/ONNEWSESSION).
+applyBaselineAllBtn = uibutton(tabPreprocess, 'push', 'Position', [5 330 sidebarW-30 28], ...
+    'Text', 'Apply baseline to all spectra', 'Enable', 'off', ...
+    'ButtonPushedFcn', @(s,e) onApplyBaselineToAll());
 
-uilabel(tabPreprocess, 'Position', [5 324 sidebarW-30 18], 'Text', 'Smoothing (Savitzky-Golay)', 'FontWeight', 'bold');
-uilabel(tabPreprocess, 'Position', [5 298 110 18], 'Text', 'Window length:');
-smoothWinField = uieditfield(tabPreprocess, 'numeric', 'Position', [140 296 sidebarW-170 22], ...
+uilabel(tabPreprocess, 'Position', [5 290 sidebarW-30 18], 'Text', 'Smoothing (Savitzky-Golay)', 'FontWeight', 'bold');
+uilabel(tabPreprocess, 'Position', [5 264 110 18], 'Text', 'Window length:');
+smoothWinField = uieditfield(tabPreprocess, 'numeric', 'Position', [140 262 sidebarW-170 22], ...
     'Value', 11, 'Limits', [3 Inf], 'RoundFractionalValues', 'on');
-uilabel(tabPreprocess, 'Position', [5 270 110 18], 'Text', 'Poly order:');
-smoothOrderField = uieditfield(tabPreprocess, 'numeric', 'Position', [140 268 sidebarW-170 22], ...
+uilabel(tabPreprocess, 'Position', [5 236 110 18], 'Text', 'Poly order:');
+smoothOrderField = uieditfield(tabPreprocess, 'numeric', 'Position', [140 234 sidebarW-170 22], ...
     'Value', 3, 'Limits', [0 Inf], 'RoundFractionalValues', 'on');
-uibutton(tabPreprocess, 'push', 'Position', [5 236 sidebarW-30 28], ...
-    'Text', 'Preview smoothing', 'ButtonPushedFcn', @(s,e) onPreviewSmoothing());
 uibutton(tabPreprocess, 'push', 'Position', [5 202 sidebarW-30 28], ...
+    'Text', 'Preview smoothing', 'ButtonPushedFcn', @(s,e) onPreviewSmoothing());
+uibutton(tabPreprocess, 'push', 'Position', [5 168 sidebarW-30 28], ...
     'Text', 'Apply smoothing', 'ButtonPushedFcn', @(s,e) onApplySmoothing());
 
-uilabel(tabPreprocess, 'Position', [5 174 sidebarW-30 18], 'Text', 'Normalization', 'FontWeight', 'bold');
-uilabel(tabPreprocess, 'Position', [5 148 60 18], 'Text', 'Method:');
-normalizeDD = uidropdown(tabPreprocess, 'Position', [65 146 sidebarW-95 22], ...
+uilabel(tabPreprocess, 'Position', [5 140 sidebarW-30 18], 'Text', 'Normalization', 'FontWeight', 'bold');
+uilabel(tabPreprocess, 'Position', [5 114 60 18], 'Text', 'Method:');
+normalizeDD = uidropdown(tabPreprocess, 'Position', [65 112 sidebarW-95 22], ...
     'Items', {'None','Max = 1','Area = 1'}, 'Value', 'None');
-uibutton(tabPreprocess, 'push', 'Position', [5 112 sidebarW-30 28], ...
+uibutton(tabPreprocess, 'push', 'Position', [5 78 sidebarW-30 28], ...
     'Text', 'Apply normalization', 'ButtonPushedFcn', @(s,e) onApplyNormalization());
 
-uibutton(tabPreprocess, 'push', 'Position', [5 70 sidebarW-30 30], ...
+uibutton(tabPreprocess, 'push', 'Position', [5 36 sidebarW-30 30], ...
     'Text', 'Reset to raw', 'ButtonPushedFcn', @(s,e) onResetToRaw());
 
 % ---- Peaks tab -------------------------------------------------------------
@@ -965,6 +974,7 @@ end
         if numel(loadedSpectra) > 1
             copyPeaksBtn.Enable = 'on';
             fitAllBtn.Enable = 'on';
+            applyBaselineAllBtn.Enable = 'on';
             removeSpectrumBtn.Enable = 'on';
         end
     end
@@ -992,6 +1002,7 @@ end
         if numel(loadedSpectra) <= 1
             copyPeaksBtn.Enable = 'off';
             fitAllBtn.Enable = 'off';
+            applyBaselineAllBtn.Enable = 'off';
             removeSpectrumBtn.Enable = 'off';
         end
         statusLabel.Text = sprintf('Removed %s.', removedName);
@@ -1055,6 +1066,7 @@ end
         rangeMaxField.Value = 0;
         copyPeaksBtn.Enable = 'off';
         fitAllBtn.Enable = 'off';
+        applyBaselineAllBtn.Enable = 'off';
         removeSpectrumBtn.Enable = 'off';
 
         lblFile.Text = 'File: -';
@@ -1131,10 +1143,12 @@ end
         if numel(loadedSpectra) > 1
             copyPeaksBtn.Enable = 'on';
             fitAllBtn.Enable = 'on';
+            applyBaselineAllBtn.Enable = 'on';
             removeSpectrumBtn.Enable = 'on';
         else
             copyPeaksBtn.Enable = 'off';
             fitAllBtn.Enable = 'off';
+            applyBaselineAllBtn.Enable = 'off';
             removeSpectrumBtn.Enable = 'off';
         end
         statusLabel.Text = sprintf('Session loaded: %d spectrum/a from %s.', numel(loadedSpectra), f);
@@ -1509,7 +1523,15 @@ end
     end
 
 % -------------------------------------------------------------------------
-    function onPreviewBaseline()
+    function onPreviewBaseline(silent)
+    % SILENT (default false) is used by ONAPPLYBASELINETOALL: rethrows
+    % instead of popping up a modal error dialog (batch-processing
+    % several spectra shouldn't pop up an alert the user has to dismiss
+    % for each failure), so the caller can count/report failures itself
+    % -- same pattern as ONFIT's own SILENT parameter.
+        if nargin < 1
+            silent = false;
+        end
         if isempty(rawX)
             return
         end
@@ -1536,6 +1558,9 @@ end
                         baselineThresholdField.Value, baselineFctDD.Value);
             end
         catch ME
+            if silent
+                rethrow(ME);
+            end
             uialert(fig, ME.message, sprintf('%s error', baselineMethodDD.Value));
             return
         end
@@ -1574,6 +1599,51 @@ end
         backsubY = workingY;  % snapshot for "Save data (.mat)" -- see session-state comment above
         redrawWorking();
         statusLabel.Text = 'Baseline subtracted.';
+    end
+
+% -------------------------------------------------------------------------
+    function onApplyBaselineToAll()
+    % Computes and subtracts the baseline for every OTHER loaded spectrum
+    % too, using the current Method/parameters -- fitted fresh for each
+    % spectrum's own data (e.g. Scattering's amplitude/exponent are
+    % re-fit per spectrum, not copied from the active one), by switching
+    % the live state to each in turn and reusing the real
+    % ONPREVIEWBASELINE/ONSUBTRACTBASELINE rather than duplicating their
+    % logic -- the same pattern ONFITALLSPECTRA uses for fitting.
+        if numel(loadedSpectra) < 2
+            return
+        end
+        originalIdx = activeSpectrumIdx;
+        nDone = 0;
+        nFailed = 0;
+        for i = 1:numel(loadedSpectra)
+            if i ~= activeSpectrumIdx
+                loadedSpectra(activeSpectrumIdx).Snapshot = captureSpectrumSnapshot();
+                activeSpectrumIdx = i;
+                restoreSpectrumSnapshot(loadedSpectra(i).Snapshot);
+                spectrumDD.Value = i;
+            end
+            statusLabel.Text = sprintf('Computing baseline for spectrum %d of %d (%s)...', ...
+                i, numel(loadedSpectra), loadedSpectra(i).FileName);
+            drawnow;
+            try
+                onPreviewBaseline(true);
+                if isempty(currentBaseline)
+                    error('RamanFitApp:applyBaselineAll', 'No data in the current analysis range.');
+                end
+                onSubtractBaseline();
+                nDone = nDone + 1;
+            catch
+                nFailed = nFailed + 1;
+            end
+        end
+        % Save whichever spectrum was processed last, then return to the
+        % one the user actually had open before starting.
+        loadedSpectra(activeSpectrumIdx).Snapshot = captureSpectrumSnapshot();
+        activeSpectrumIdx = originalIdx;
+        restoreSpectrumSnapshot(loadedSpectra(originalIdx).Snapshot);
+        spectrumDD.Value = originalIdx;
+        statusLabel.Text = sprintf('Apply baseline to all spectra: %d done, %d failed.', nDone, nFailed);
     end
 
 % -------------------------------------------------------------------------
@@ -2917,12 +2987,12 @@ end
     % active one) -- the natural companion to "Fit all spectra", which
     % otherwise leaves each spectrum's results reachable only by
     % switching to it and using "Export results (CSV)..." one at a time.
-    % Saved as a flat one-row-per-peak CSV, or as a .mat file structured
-    % as RESULTS.<spectrum>.peak1.Center/.FWHM/... (one field per
-    % spectrum, one sub-struct per peak) depending on which the user
-    % picks in the save dialog -- the .mat layout mirrors "Save data
-    % (.mat)..."'s own p1/p2/... peak structs, just nested per spectrum
-    % instead of exported one spectrum at a time.
+    % Always writes BOTH a flat one-row-per-peak .csv AND a .mat file
+    % structured as RESULTS.<spectrum>.peak1.Center/.FWHM/... (one field
+    % per spectrum, one sub-struct per peak, mirroring "Save data
+    % (.mat)..."'s own p1/p2/... peak structs, just nested per spectrum)
+    % -- the save dialog only picks the location/base name, not a choice
+    % between the two, so the .mat form is never missed.
         if isempty(loadedSpectra)
             uialert(fig, 'No spectra loaded.', 'Nothing to export');
             return
@@ -2949,52 +3019,54 @@ end
         if isequal(f, 0)
             return
         end
-        [~, ~, ext] = fileparts(f);
+        [~, base, ~] = fileparts(f);
+        csvFile = fullfile(p, [base '.csv']);
+        matFile = fullfile(p, [base '.mat']);
         try
-            if strcmpi(ext, '.mat')
-                % Filenames aren't valid MATLAB field names as-is (dots,
-                % dashes, spaces, a leading digit, ...); sanitized here,
-                % with the original kept in each spectrum's own FileName
-                % field so nothing is lost.
-                fieldNames = matlab.lang.makeValidName({loadedSpectra.FileName});
-                fieldNames = matlab.lang.makeUniqueStrings(fieldNames, {}, namelengthmax);
-                results = struct();
-                for i = 1:numel(loadedSpectra)
-                    rd = loadedSpectra(i).Snapshot.ResultsData;
-                    specStruct = struct('FileName', loadedSpectra(i).FileName);
-                    for row = 1:size(rd, 1)
-                        pk = struct('Shape', rd{row,2}, 'Center', rd{row,3}, 'Center_err', rd{row,4}, ...
-                            'FWHM', rd{row,5}, 'FWHM_err', rd{row,6}, 'Height', rd{row,7}, 'Height_err', rd{row,8});
-                        if ~isempty(rd{row, 9})
-                            pk.Extra = rd{row, 9};
-                            pk.Extra_err = rd{row, 10};
-                        end
-                        pk.Area = rd{row, 11};
-                        specStruct.(sprintf('peak%d', row)) = pk;
-                    end
-                    results.(fieldNames{i}) = specStruct;
+            varNames = {'Spectrum','Peak','Shape','Center','Center_err','FWHM','FWHM_err','Height','Height_err','Extra','Extra_err','Area'};
+            allRows = cell(0, numel(varNames));
+            for i = 1:numel(loadedSpectra)
+                rd = loadedSpectra(i).Snapshot.ResultsData;
+                if isempty(rd)
+                    continue
                 end
-                save(fullfile(p, f), 'results');
-            else
-                varNames = {'Spectrum','Peak','Shape','Center','Center_err','FWHM','FWHM_err','Height','Height_err','Extra','Extra_err','Area'};
-                allRows = cell(0, numel(varNames));
-                for i = 1:numel(loadedSpectra)
-                    rd = loadedSpectra(i).Snapshot.ResultsData;
-                    if isempty(rd)
-                        continue
+                for row = 1:size(rd, 1)
+                    if isempty(rd{row, 10})
+                        rd{row, 10} = NaN;
                     end
-                    for row = 1:size(rd, 1)
-                        if isempty(rd{row, 10})
-                            rd{row, 10} = NaN;
-                        end
-                    end
-                    nameCol = repmat({loadedSpectra(i).FileName}, size(rd, 1), 1);
-                    allRows = [allRows; [nameCol, rd]]; %#ok<AGROW>
                 end
-                T = cell2table(allRows, 'VariableNames', varNames);
-                writetable(T, fullfile(p, f));
+                nameCol = repmat({loadedSpectra(i).FileName}, size(rd, 1), 1);
+                allRows = [allRows; [nameCol, rd]]; %#ok<AGROW>
             end
-            statusLabel.Text = sprintf('Combined results for %d spectrum/a exported to %s.', numel(loadedSpectra), f);
+            T = cell2table(allRows, 'VariableNames', varNames);
+            writetable(T, csvFile);
+
+            % Filenames aren't valid MATLAB field names as-is (dots,
+            % dashes, spaces, a leading digit, ...); sanitized here, with
+            % the original kept in each spectrum's own FileName field so
+            % nothing is lost.
+            fieldNames = matlab.lang.makeValidName({loadedSpectra.FileName});
+            fieldNames = matlab.lang.makeUniqueStrings(fieldNames, {}, namelengthmax);
+            results = struct();
+            for i = 1:numel(loadedSpectra)
+                rd = loadedSpectra(i).Snapshot.ResultsData;
+                specStruct = struct('FileName', loadedSpectra(i).FileName);
+                for row = 1:size(rd, 1)
+                    pk = struct('Shape', rd{row,2}, 'Center', rd{row,3}, 'Center_err', rd{row,4}, ...
+                        'FWHM', rd{row,5}, 'FWHM_err', rd{row,6}, 'Height', rd{row,7}, 'Height_err', rd{row,8});
+                    if ~isempty(rd{row, 9})
+                        pk.Extra = rd{row, 9};
+                        pk.Extra_err = rd{row, 10};
+                    end
+                    pk.Area = rd{row, 11};
+                    specStruct.(sprintf('peak%d', row)) = pk;
+                end
+                results.(fieldNames{i}) = specStruct;
+            end
+            save(matFile, 'results');
+
+            statusLabel.Text = sprintf('Combined results for %d spectrum/a exported to %s and %s.', ...
+                numel(loadedSpectra), csvFile, matFile);
         catch ME
             uialert(fig, ME.message, 'Export error');
         end
