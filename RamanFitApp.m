@@ -272,6 +272,30 @@ uvisUnitDD = uidropdown(tabFile, 'Position', [120 396 sidebarW-150 22], ...
     'Items', {'nm', 'eV'}, 'Value', 'nm', 'Visible', 'off', ...
     'ValueChangedFcn', @(s,e) onSpectrumTypeChanged());
 
+% Import range: unlike the Range tab's "Analysis range" (which only
+% masks what the baseline/fit operate on, keeping the full data loaded),
+% this restricts what gets read INTO the app in the first place -- for
+% a file the user only needs a sub-band of, or a huge file where loading
+% everything is wasteful. Applied once, in ACTIVATESPECTRUM, to every
+% load path (single file, multi-file batch, and each column of a "wide"
+% multi-spectrum file) uniformly. Off by default (loads everything,
+% today's behavior, unchanged) -- Min/Max are enabled only once checked.
+% Defaults span a wider range than any real spectrum (0 to 1e6, covering
+% cm^-1/nm/eV alike), so leaving one side untouched after checking the
+% box effectively leaves that side unbounded (UIEDITFIELD numeric has no
+% blank/NaN state to represent "unbounded" directly).
+importRangeLbl = uilabel(tabFile, 'Position', [10 360 sidebarW-30 18], ...
+    'Text', 'Import range (optional, cm^{-1}):', 'FontWeight', 'bold');
+limitImportRangeCheck = uicheckbox(tabFile, 'Position', [10 334 sidebarW-30 22], ...
+    'Text', 'Limit import to range below', 'Value', false, ...
+    'ValueChangedFcn', @(s,e) onLimitImportRangeChanged());
+uilabel(tabFile, 'Position', [10 306 34 18], 'Text', 'Min:');
+importRangeMinField = uieditfield(tabFile, 'numeric', 'Position', [46 304 120 22], ...
+    'Value', 0, 'Enable', 'off');
+uilabel(tabFile, 'Position', [176 306 34 18], 'Text', 'Max:');
+importRangeMaxField = uieditfield(tabFile, 'numeric', 'Position', [212 304 120 22], ...
+    'Value', 1e6, 'Enable', 'off');
+
 % ---- Range tab (analysis range, shared by baseline + fit) -------------
 rangeLabelLbl = uilabel(tabRange, 'Position', [10 696 sidebarW-30 18], 'Text', 'Analysis range (cm^{-1}):', 'FontWeight', 'bold');
 uilabel(tabRange, 'Position', [10 668 34 18], 'Text', 'Min:');
@@ -687,6 +711,19 @@ end
     % under NAME -- the per-spectrum half of LOADFILE, factored out so a
     % "wide" multi-spectrum file (see above) can run it once per column
     % without re-deriving a filename or re-reading the file each time.
+    % Also where the "Import range" filter (File tab) is applied, if
+    % enabled, so every load path goes through the same restriction.
+        if limitImportRangeCheck.Value
+            lo = importRangeMinField.Value;
+            hi = importRangeMaxField.Value;
+            keep = x >= lo & x <= hi;
+            if ~any(keep)
+                error('RamanFitApp:importRange', ...
+                    'No data points fall within the import range [%.4g, %.4g] for "%s".', lo, hi, name);
+            end
+            x = x(keep);
+            y = y(keep);
+        end
         [rawX, ord] = sort(x);
         rawX = rawX(:);
         origRawX = rawX;
@@ -1334,6 +1371,7 @@ end
         xlabel(residualsAx, sprintf('%s (%s)', xAxisName, xUnitStr));
         ylabel(ax, yAxisName);
         rangeLabelLbl.Text = sprintf('Analysis range (%s):', xUnitStr);
+        importRangeLbl.Text = sprintf('Import range (optional, %s):', xUnitStr);
 
         if isUvis
             newItems = [baselineMethodItemsBase, {scatteringMethodName}];
@@ -1351,6 +1389,13 @@ end
 % -------------------------------------------------------------------------
     function onSpectrumTypeChanged()
         updateAxisLabels();
+    end
+
+% -------------------------------------------------------------------------
+    function onLimitImportRangeChanged()
+        onOff = matlab.lang.OnOffSwitchState(limitImportRangeCheck.Value);
+        importRangeMinField.Enable = onOff;
+        importRangeMaxField.Enable = onOff;
     end
 
 % -------------------------------------------------------------------------

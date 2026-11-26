@@ -34,7 +34,10 @@ RamanFitApp('spectrum.txt') % load a file immediately
   files where each extra column is its own spectrum sharing column 1's
   x axis), `.dpt` (OPUS/Bruker), `.spc` (Galactic/GRAMS binary,
   also used by Jobin-Yvon/Horiba systems), and `.wdf` (Renishaw WiRE
-  binary) — the latter two are Raman-instrument formats.
+  binary) — the latter two are Raman-instrument formats. Optionally,
+  an **Import range** (File tab) discards points outside a chosen x
+  window at load time instead of loading the whole file — useful for a
+  large file or one where only a sub-band is needed.
 - Cosmic-ray spike removal (Whitaker-Hayes modified Z-score method).
 - Baseline subtraction: **backcor**, **airPLS**, **SNIP**, or **APLS**;
   for UV-Vis spectra, also a **scattering power-law** background

@@ -142,6 +142,20 @@ UV-Vis) and to decide whether the scattering baseline method (see
 *labeling* choice only — switching it does not convert the loaded x data,
 which must already be in the units the selected type/unit names.
 
+**Import range (optional)**, below it, is different from the Range tab's
+"Analysis range": it restricts what gets read from the file into the app
+in the first place, instead of just masking what the baseline/fit use
+while keeping the full data in memory. Useful for a file where only a
+sub-band is needed, or a very large file where loading everything is
+wasteful. Off by default (loads the whole file, as before). Check
+**Limit import to range below** to enable the **Min**/**Max** fields —
+any point outside `[Min, Max]` is discarded before the spectrum is
+registered. Applies uniformly to every file in a multi-file selection and
+to every column of a "wide" multi-spectrum file (they share one x axis,
+so one range applies to all of them). If a file has no data at all inside
+the chosen range, that file is skipped with an error message instead of
+failing the whole batch.
+
 ## Range tab
 
 The analysis-range label reflects the current Spectrum type's unit
