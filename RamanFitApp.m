@@ -1358,48 +1358,87 @@ end
         % Fits a Rayleigh/Mie-type scattering background B(x) = A*x^(-n)
         % [+ C] over the masked range (UV-Vis baseline method). X must be
         % strictly positive (wavelength or photon energy).
+        %
+        % A single (unweighted) least-squares fit is pulled UP through any
+        % absorption peak riding on the scattering continuum -- it treats
+        % "above the curve" and "below the curve" symmetrically, so it
+        % settles through the middle of a peak instead of underneath it
+        % (confirmed: this is what the first version of this function did).
+        % Peaks need to be allowed to sit above the fitted background
+        % without dragging it up, the same problem baseline methods like
+        % AIRPLS already solve -- reusing AIRPLS.M's own asymmetric-weight
+        % update here (see that file, same formula): points where the
+        % current fit sits ABOVE the data get pulled down hard next
+        % iteration, points inside a peak (fit below data) are downweighted
+        % instead of ignored outright (full zero risks an unsolvable/
+        % singular fit when very few points are weighted, unlike AIRPLS's
+        % highly-flexible penalized-spline baseline, which keeps structure
+        % from its smoothness penalty even with many zero weights -- our
+        % power-law model has only 1-3 free parameters and no such
+        % penalty to fall back on).
         if any(x <= 0)
             error('RamanFitApp:scatteringBackground', ...
                 'Scattering background requires strictly positive x values (wavelength/energy).');
         end
         n0 = scatNField.Value;
         withOffset = scatOffsetCheck.Value;
-        if scatFitNCheck.Value
-            % A and n are fit jointly in log(A) (not A) -- A is typically
-            % many orders of magnitude larger than n (e.g. 1e9 vs. 4),
-            % and LSQCURVEFIT's trust-region algorithm conditions poorly
-            % across parameters that differ that much in scale, converging
-            % to the wrong n (confirmed: without this, a deliberately
-            % off n0 converged to n=3.6 instead of the true n=4 on a
-            % noise-free synthetic test). log(A) keeps both parameters on
-            % comparable scales.
-            a0 = (x.^(-n0)) \ y;
-            if a0 <= 0
-                a0 = mean(y);  % fallback seed if the initial n0 was bad enough to flip the linear estimate's sign
-            end
-            if withOffset
-                modelFun = @(p, xx) exp(p(1)) .* xx.^(-p(2)) + p(3);
-                p0 = [log(a0), n0, 0];
-                lb = [-Inf, 0.5, -Inf];
-                ub = [Inf, 8, Inf];
+        fitN = scatFitNCheck.Value;
+
+        w = ones(size(y));
+        z = y;
+        maxIter = 20;
+        for iter = 1:maxIter
+            sw = sqrt(w);
+            if fitN
+                % A and n are fit jointly in log(A) (not A) -- A is
+                % typically many orders of magnitude larger than n (e.g.
+                % 1e9 vs. 4), and LSQCURVEFIT's trust-region algorithm
+                % conditions poorly across parameters that differ that
+                % much in scale, converging to the wrong n (confirmed: a
+                % deliberately-off n0 converged to n=3.6 instead of the
+                % true n=4 on a noise-free synthetic test without this).
+                % log(A) keeps both parameters on comparable scales.
+                a0 = (sw .* x.^(-n0)) \ (sw .* y);
+                if a0 <= 0
+                    a0 = mean(y);  % fallback seed if n0 is bad enough to flip the weighted linear estimate's sign
+                end
+                if withOffset
+                    modelFun = @(p, xx) exp(p(1)) .* xx.^(-p(2)) + p(3);
+                    p0 = [log(a0), n0, 0];
+                    lb = [-Inf, 0.5, -Inf];
+                    ub = [Inf, 8, Inf];
+                else
+                    modelFun = @(p, xx) exp(p(1)) .* xx.^(-p(2));
+                    p0 = [log(a0), n0];
+                    lb = [-Inf, 0.5];
+                    ub = [Inf, 8];
+                end
+                modelFunW = @(p, xx) sw .* modelFun(p, xx);
+                opts = optimoptions('lsqcurvefit', 'Display', 'off');
+                pFit = lsqcurvefit(modelFunW, p0, x, sw .* y, lb, ub, opts);
+                z = modelFun(pFit, x);
+                n0 = pFit(2);
             else
-                modelFun = @(p, xx) exp(p(1)) .* xx.^(-p(2));
-                p0 = [log(a0), n0];
-                lb = [-Inf, 0.5];
-                ub = [Inf, 8];
+                if withOffset
+                    designA = [x.^(-n0), ones(size(x))];
+                else
+                    designA = x.^(-n0);
+                end
+                coeffs = (sw .* designA) \ (sw .* y);
+                z = designA * coeffs;
             end
-            opts = optimoptions('lsqcurvefit', 'Display', 'off');
-            pFit = lsqcurvefit(modelFun, p0, x, y, lb, ub, opts);
-            baseline = modelFun(pFit, x);
-            scatNField.Value = pFit(2);  % reflect the fitted exponent back to the UI
-        else
-            if withOffset
-                designA = [x.^(-n0), ones(size(x))];
-            else
-                designA = x.^(-n0);
+
+            d = y - z;
+            dssn = abs(sum(d(d < 0)));
+            if dssn < 0.001 * sum(abs(y))
+                break
             end
-            coeffs = designA \ y;
-            baseline = designA * coeffs;
+            w(d >= 0) = 1e-4;
+            w(d < 0) = iter * exp(abs(d(d < 0)) / dssn);
+        end
+        baseline = z;
+        if fitN
+            scatNField.Value = n0;  % reflect the fitted exponent back to the UI
         end
     end
 

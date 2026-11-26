@@ -267,10 +267,13 @@ Four methods selectable from the **Method** menu (a fifth, **Scattering
   scattering background `B(x) = A·x^-n` (optionally `+ C`), the typical
   shape of the non-absorbing background riding under a UV-Vis spectrum
   (Rayleigh scattering is `n = 4`; Mie-type scattering is shallower, down
-  to about `n = 0.5`). Parameters: `Exponent n` (default 4), `Fit
-  exponent (nonlinear)` (off by default — when off, `n` is held fixed at
-  the field's value and only the amplitude `A` [and `C`] are solved for
-  by a fast linear fit; when on, `A` and `n` [and `C`] are fit jointly by
+  to about `n = 0.5`). Like `airPLS`, it refines the fit over a few
+  iterations with asymmetric weights so the curve settles *below*
+  absorption peaks instead of being pulled up through them by an
+  ordinary (symmetric) least-squares fit. Parameters: `Exponent n`
+  (default 4), `Fit exponent (nonlinear)` (off by default — when off,
+  `n` is held fixed at the field's value and only the amplitude `A` [and
+  `C`] are solved for; when on, `A` and `n` [and `C`] are fit jointly by
   nonlinear least squares, and the field is updated with the fitted `n`
   afterward), `Include constant offset C` (off by default). Requires `x
   > 0` (true of any wavelength or photon-energy axis).
