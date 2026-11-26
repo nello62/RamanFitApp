@@ -1,16 +1,23 @@
 function RamanFitApp(filename)
-% RAMANFITAPP  Single-window app for fitting experimental Raman spectra.
+% RAMANFITAPP  Single-window app for fitting experimental Raman, IR, or
+% UV-Vis spectra.
 %
 %   RamanFitApp()
 %   RamanFitApp(filename)
 %
-%   Loads a two-column (wavenumber, intensity) text/CSV spectrum, offers
-%   baseline subtraction (BACKCOR) and Savitzky-Golay smoothing as
-%   preprocessing steps, then fits a sum of Gauss-Lorentz peaks (GAUSSLOR)
-%   to the result via LSQCURVEFIT. Each peak's shape (Gaussian, Lorentzian,
-%   or Pseudo-Voigt) is chosen independently from a per-row dropdown, so a
-%   fit can mix shapes -- the reason a custom multi-peak model is used here
-%   instead of PEAKFIT.M, which only supports one shared shape per call.
+%   Loads a two-column (x, y) text/CSV spectrum, offers baseline
+%   subtraction (BACKCOR/airPLS/SNIP/APLS, or a Rayleigh/Mie-type
+%   scattering power-law for UV-Vis) and Savitzky-Golay smoothing as
+%   preprocessing steps, then fits a sum of peak lineshapes (GAUSSLOR) to
+%   the result via LSQCURVEFIT. Each peak's shape (Gaussian, Lorentzian,
+%   Pseudo-Voigt, Fano, Pearson VII, or True Voigt) is chosen independently
+%   from a per-row dropdown, so a fit can mix shapes -- the reason a
+%   custom multi-peak model is used here instead of PEAKFIT.M, which only
+%   supports one shared shape per call. The "Spectrum type" dropdown
+%   (File tab) selects Raman/IR/UV-Vis wording for axis labels and status
+%   messages, and whether the scattering baseline method is offered --
+%   it is a per-session preference, not a unit conversion of the loaded
+%   data.
 %
 %   Input:
 %       filename - (optional) a two-column spectrum file to load
@@ -67,6 +74,17 @@ lastFitPeaks = struct('Shape', {}, 'I', {}, 'I_err', {}, 'FWHM', {}, 'FWHM_err',
 lastFitBgDegree = -1;
 lastFitBgCoeffs = [];
 lastFitWorkingY = [];  % WORKINGY exactly as it was when this fit ran (may include normalization, not just baseline/smoothing)
+
+% Spectrum type (Raman/IR/UV-Vis), a global per-session setting (not
+% per-spectrum, matching how the baseline method/its parameters already
+% work) -- drives the axis labels/unit wording everywhere below, and
+% which baseline methods are offered (the scattering power-law method is
+% UV-Vis only). xAxisName/xUnitStr/yAxisName are recomputed by
+% UPDATEAXISLABELS whenever SPECTRUMTYPEDD or UVISUNITDD changes.
+spectrumType = 'Raman';
+xAxisName = 'Raman shift';
+xUnitStr = 'cm^{-1}';
+yAxisName = 'Intensity (a.u.)';
 
 % Analysis range (wavenumber window), set by dragging on the plot or
 % typing into the Min/Max fields. Empty = no restriction (use the full
@@ -169,14 +187,14 @@ plotPanelDefaultColor = plotPanel.BackgroundColor;
 % sits 40px up from FIG's) instead of the SIDEBARW+10 horizontal offset
 % needed when these were direct children of FIG.
 residualsAx = uiaxes(plotPanel, 'Position', [10 5 winW-sidebarW-20 225]);
-xlabel(residualsAx, 'Raman shift (cm^{-1})');
+% X/Y labels set by UPDATEAXISLABELS() once the full UI (including the
+% Spectrum type dropdown it reads) has been built -- see near the end of
+% the UI-construction block below.
 ylabel(residualsAx, 'Residual');
 grid(residualsAx, 'on');
 
 ax = uiaxes(plotPanel, 'Position', [10 245 winW-sidebarW-20 winH-335]);
 ax.Toolbar.Visible = 'on';
-xlabel(ax, 'Raman shift (cm^{-1})');
-ylabel(ax, 'Intensity (a.u.)');
 grid(ax, 'on');
 linkaxes([ax, residualsAx], 'x');
 % Clicking/dragging the axes places a peak (when "Add peak" is armed) or
@@ -236,8 +254,26 @@ uibutton(tabFile, 'push', 'Position', [20+(sidebarW-40)/2 510 (sidebarW-40)/2 28
 uibutton(tabFile, 'push', 'Position', [10 476 sidebarW-30 28], ...
     'Text', 'New session (clear all)', 'ButtonPushedFcn', @(s,e) onNewSession());
 
+% Spectrum type: a global per-session setting (same scope as the
+% baseline method/its parameters below -- not saved per spectrum), since
+% axis wording and which baseline methods are offered (the UV-Vis-only
+% scattering power-law method) depend on it.
+uilabel(tabFile, 'Position', [10 430 sidebarW-30 18], 'Text', 'Spectrum type:', 'FontWeight', 'bold');
+spectrumTypeDD = uidropdown(tabFile, 'Position', [120 428 sidebarW-150 22], ...
+    'Items', {'Raman', 'IR', 'UV-Vis'}, 'Value', 'Raman', ...
+    'ValueChangedFcn', @(s,e) onSpectrumTypeChanged());
+% X-unit choice for UV-Vis only -- a LABEL choice, not a unit conversion:
+% it tells the app which units the loaded file's x column already uses,
+% it does not transform RAWX from one to the other (that would require
+% reversing/re-sorting the data and every x0/range/calibration value
+% derived from it). Hidden unless Spectrum type = UV-Vis.
+lblUvisUnit = uilabel(tabFile, 'Position', [10 398 sidebarW-30 18], 'Text', 'X unit (UV-Vis):', 'Visible', 'off');
+uvisUnitDD = uidropdown(tabFile, 'Position', [120 396 sidebarW-150 22], ...
+    'Items', {'nm', 'eV'}, 'Value', 'nm', 'Visible', 'off', ...
+    'ValueChangedFcn', @(s,e) onSpectrumTypeChanged());
+
 % ---- Range tab (analysis range, shared by baseline + fit) -------------
-uilabel(tabRange, 'Position', [10 696 sidebarW-30 18], 'Text', 'Analysis range (cm^{-1}):', 'FontWeight', 'bold');
+rangeLabelLbl = uilabel(tabRange, 'Position', [10 696 sidebarW-30 18], 'Text', 'Analysis range (cm^{-1}):', 'FontWeight', 'bold');
 uilabel(tabRange, 'Position', [10 668 34 18], 'Text', 'Min:');
 rangeMinField = uieditfield(tabRange, 'numeric', 'Position', [46 666 120 22], ...
     'ValueChangedFcn', @(s,e) onRangeFieldChanged());
@@ -295,8 +331,13 @@ uibutton(tabPreprocess, 'push', 'Position', [5 582 sidebarW-30 28], ...
 
 uilabel(tabPreprocess, 'Position', [5 542 sidebarW-30 18], 'Text', 'Baseline', 'FontWeight', 'bold');
 uilabel(tabPreprocess, 'Position', [5 516 60 18], 'Text', 'Method:');
+% Base items offered for every spectrum type; UPDATEAXISLABELS() appends
+% SCATTERING_METHOD_NAME when Spectrum type = UV-Vis (that method only
+% makes physical sense for a scattering background in wavelength/energy).
+baselineMethodItemsBase = {'backcor', 'airPLS', 'SNIP', 'APLS'};
+scatteringMethodName = 'Scattering (power-law)';
 baselineMethodDD = uidropdown(tabPreprocess, 'Position', [65 514 sidebarW-95 22], ...
-    'Items', {'backcor','airPLS','SNIP','APLS'}, 'Value', 'backcor', ...
+    'Items', baselineMethodItemsBase, 'Value', 'backcor', ...
     'ValueChangedFcn', @(s,e) onBaselineMethodChanged());
 
 % backcor parameters (visible when Method = backcor)
@@ -351,6 +392,20 @@ aplsIterField = uieditfield(tabPreprocess, 'numeric', 'Position', [260 458 sideb
     'Value', 10, 'Limits', [1 Inf], 'RoundFractionalValues', 'on');
 aplsHandles = [lblAplsGamma, aplsGammaField, lblAplsOrder, aplsOrderField, lblAplsIter, aplsIterField];
 set(aplsHandles, 'Visible', 'off');
+
+% Scattering power-law parameters (visible when Method = Scattering
+% (power-law), UV-Vis only), same footprint again. Model is
+% A*x^(-n) [+ C]; n defaults to 4 (Rayleigh scattering), fixed unless
+% "Fit exponent" is checked (then n is a free nonlinear-fit parameter).
+lblScatN = uilabel(tabPreprocess, 'Position', [5 488 70 18], 'Text', 'Exponent n:');
+scatNField = uieditfield(tabPreprocess, 'numeric', 'Position', [80 486 90 22], ...
+    'Value', 4, 'Limits', [0 Inf]);
+scatFitNCheck = uicheckbox(tabPreprocess, 'Position', [185 488 sidebarW-30-180 22], ...
+    'Text', 'Fit exponent (nonlinear)', 'Value', false);
+scatOffsetCheck = uicheckbox(tabPreprocess, 'Position', [5 460 sidebarW-30 22], ...
+    'Text', 'Include constant offset C', 'Value', false);
+scatHandles = [lblScatN, scatNField, scatFitNCheck, scatOffsetCheck];
+set(scatHandles, 'Visible', 'off');
 
 uibutton(tabPreprocess, 'push', 'Position', [5 398 sidebarW-30 28], ...
     'Text', 'Preview baseline', 'ButtonPushedFcn', @(s,e) onPreviewBaseline());
@@ -450,6 +505,8 @@ ratioPercentLabel = uilabel(tabResults, 'Position', [5 148 sidebarW-30 22], ...
     'Text', '% of total: -');
 
 set(findall(fig, 'Type', 'uibutton'), 'FontWeight', 'bold');
+
+updateAxisLabels();  % set initial axis labels/baseline-method list for the default Spectrum type (Raman)
 
 % -------------------------------------------------------------------------
 if ~isempty(filename)
@@ -602,7 +659,7 @@ end
             data = readmatrix(f);
         end
         if size(data, 2) < 2
-            error('RamanFitApp:badFile', 'Expected at least two columns (wavenumber, intensity) in %s.', f);
+            error('RamanFitApp:badFile', 'Expected at least two columns (x, y) in %s.', f);
         end
         [~, fname_] = fileparts(f);
         if size(data, 2) > 2
@@ -1245,11 +1302,114 @@ end
     end
 
 % -------------------------------------------------------------------------
+    function updateAxisLabels()
+        % Resolve xAxisName/xUnitStr/yAxisName from the Spectrum type (+
+        % the X-unit choice, UV-Vis only), then push them into the plot
+        % axes, the "Analysis range" label, and the baseline-method list
+        % (the scattering power-law method is offered only for UV-Vis).
+        spectrumType = spectrumTypeDD.Value;
+        isUvis = strcmp(spectrumType, 'UV-Vis');
+        lblUvisUnit.Visible = isUvis;
+        uvisUnitDD.Visible = isUvis;
+        switch spectrumType
+            case 'IR'
+                xAxisName = 'Wavenumber';
+                xUnitStr = 'cm^{-1}';
+                yAxisName = 'Intensity (a.u.)';
+            case 'UV-Vis'
+                if strcmp(uvisUnitDD.Value, 'eV')
+                    xAxisName = 'Photon energy';
+                    xUnitStr = 'eV';
+                else
+                    xAxisName = 'Wavelength';
+                    xUnitStr = 'nm';
+                end
+                yAxisName = 'Absorbance (a.u.)';
+            otherwise  % Raman
+                xAxisName = 'Raman shift';
+                xUnitStr = 'cm^{-1}';
+                yAxisName = 'Intensity (a.u.)';
+        end
+        xlabel(ax, sprintf('%s (%s)', xAxisName, xUnitStr));
+        xlabel(residualsAx, sprintf('%s (%s)', xAxisName, xUnitStr));
+        ylabel(ax, yAxisName);
+        rangeLabelLbl.Text = sprintf('Analysis range (%s):', xUnitStr);
+
+        if isUvis
+            newItems = [baselineMethodItemsBase, {scatteringMethodName}];
+        else
+            newItems = baselineMethodItemsBase;
+        end
+        oldValue = baselineMethodDD.Value;
+        baselineMethodDD.Items = newItems;
+        if ~ismember(oldValue, newItems)
+            baselineMethodDD.Value = 'backcor';
+            onBaselineMethodChanged();
+        end
+    end
+
+% -------------------------------------------------------------------------
+    function onSpectrumTypeChanged()
+        updateAxisLabels();
+    end
+
+% -------------------------------------------------------------------------
+    function baseline = fitScatteringBackground(x, y)
+        % Fits a Rayleigh/Mie-type scattering background B(x) = A*x^(-n)
+        % [+ C] over the masked range (UV-Vis baseline method). X must be
+        % strictly positive (wavelength or photon energy).
+        if any(x <= 0)
+            error('RamanFitApp:scatteringBackground', ...
+                'Scattering background requires strictly positive x values (wavelength/energy).');
+        end
+        n0 = scatNField.Value;
+        withOffset = scatOffsetCheck.Value;
+        if scatFitNCheck.Value
+            % A and n are fit jointly in log(A) (not A) -- A is typically
+            % many orders of magnitude larger than n (e.g. 1e9 vs. 4),
+            % and LSQCURVEFIT's trust-region algorithm conditions poorly
+            % across parameters that differ that much in scale, converging
+            % to the wrong n (confirmed: without this, a deliberately
+            % off n0 converged to n=3.6 instead of the true n=4 on a
+            % noise-free synthetic test). log(A) keeps both parameters on
+            % comparable scales.
+            a0 = (x.^(-n0)) \ y;
+            if a0 <= 0
+                a0 = mean(y);  % fallback seed if the initial n0 was bad enough to flip the linear estimate's sign
+            end
+            if withOffset
+                modelFun = @(p, xx) exp(p(1)) .* xx.^(-p(2)) + p(3);
+                p0 = [log(a0), n0, 0];
+                lb = [-Inf, 0.5, -Inf];
+                ub = [Inf, 8, Inf];
+            else
+                modelFun = @(p, xx) exp(p(1)) .* xx.^(-p(2));
+                p0 = [log(a0), n0];
+                lb = [-Inf, 0.5];
+                ub = [Inf, 8];
+            end
+            opts = optimoptions('lsqcurvefit', 'Display', 'off');
+            pFit = lsqcurvefit(modelFun, p0, x, y, lb, ub, opts);
+            baseline = modelFun(pFit, x);
+            scatNField.Value = pFit(2);  % reflect the fitted exponent back to the UI
+        else
+            if withOffset
+                designA = [x.^(-n0), ones(size(x))];
+            else
+                designA = x.^(-n0);
+            end
+            coeffs = designA \ y;
+            baseline = designA * coeffs;
+        end
+    end
+
+% -------------------------------------------------------------------------
     function onBaselineMethodChanged()
         set(backcorHandles, 'Visible', 'off');
         set(airplsHandles, 'Visible', 'off');
         set(snipHandles, 'Visible', 'off');
         set(aplsHandles, 'Visible', 'off');
+        set(scatHandles, 'Visible', 'off');
         switch baselineMethodDD.Value
             case 'airPLS'
                 set(airplsHandles, 'Visible', 'on');
@@ -1257,6 +1417,8 @@ end
                 set(snipHandles, 'Visible', 'on');
             case 'APLS'
                 set(aplsHandles, 'Visible', 'on');
+            case scatteringMethodName
+                set(scatHandles, 'Visible', 'on');
             otherwise
                 set(backcorHandles, 'Visible', 'on');
         end
@@ -1283,6 +1445,8 @@ end
                 case 'APLS'
                     currentBaseline = apls(workingY(mask), aplsGammaField.Value, ...
                         aplsOrderField.Value, aplsIterField.Value);
+                case scatteringMethodName
+                    currentBaseline = fitScatteringBackground(rawX(mask), workingY(mask));
                 otherwise
                     currentBaseline = backcor(rawX(mask), workingY(mask), baselineOrderField.Value, ...
                         baselineThresholdField.Value, baselineFctDD.Value);
@@ -1587,7 +1751,7 @@ end
             calibTable.Data = d;
             calibPickArmed = false;
             addCalibPtBtn.Text = 'Add point (click on plot)';
-            statusLabel.Text = sprintf('Calibration point measured at %.2f cm^{-1} -- enter its known value.', xClick);
+            statusLabel.Text = sprintf('Calibration point measured at %.2f %s -- enter its known value.', xClick, xUnitStr);
             return
         end
         if ~pickArmed
@@ -1614,7 +1778,7 @@ end
         addPeakBtn.Text = 'Add peak';
         redrawPeakMarkers();
         redrawPeakComponentPreviews();
-        statusLabel.Text = sprintf('Peak added at %.1f cm^{-1}.', xClick);
+        statusLabel.Text = sprintf('Peak added at %.1f %s.', xClick, xUnitStr);
     end
 
 % -------------------------------------------------------------------------
@@ -1723,7 +1887,7 @@ end
         if numel(measured) == 1
             shiftAmt = known - measured;
             applyMap = @(v) v + shiftAmt;
-            calibStatusLabel.Text = sprintf('Calibration: shift %+.3f cm^{-1}', shiftAmt);
+            calibStatusLabel.Text = sprintf('Calibration: shift %+.3f %s', shiftAmt, xUnitStr);
         else
             p = polyfit(measured, known, 1);
             applyMap = @(v) polyval(p, v);
@@ -1818,7 +1982,7 @@ end
         rangeMinField.Value = x1;
         rangeMaxField.Value = x2;
         redrawRangeOverlay(x1, x2);
-        statusLabel.Text = sprintf('Analysis range set to %.1f - %.1f cm^{-1}.', x1, x2);
+        statusLabel.Text = sprintf('Analysis range set to %.1f - %.1f %s.', x1, x2, xUnitStr);
     end
 
 % -------------------------------------------------------------------------
@@ -1967,10 +2131,10 @@ end
         fig.WindowButtonUpFcn = '';
         redrawPeakComponentPreviews();
         if strcmp(mode, 'fwhm')
-            statusLabel.Text = sprintf('Peak %d FWHM set to %.1f cm^{-1}.', row, peaksTable.Data{row, 6});
+            statusLabel.Text = sprintf('Peak %d FWHM set to %.1f %s.', row, peaksTable.Data{row, 6}, xUnitStr);
         else
-            statusLabel.Text = sprintf('Peak %d moved to %.1f cm^{-1}, height %.4g.', ...
-                row, peaksTable.Data{row, 2}, peaksTable.Data{row, 10});
+            statusLabel.Text = sprintf('Peak %d moved to %.1f %s, height %.4g.', ...
+                row, peaksTable.Data{row, 2}, xUnitStr, peaksTable.Data{row, 10});
         end
     end
 

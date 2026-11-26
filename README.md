@@ -1,8 +1,9 @@
 # RamanFitApp
 
-MATLAB app (App Designer, single window) for fitting experimental Raman
-spectra with sums of peak lineshapes — baseline subtraction, smoothing,
-and normalization as optional preprocessing steps.
+MATLAB app (App Designer, single window) for fitting experimental Raman,
+IR, or UV-Vis spectra with sums of peak lineshapes — baseline
+subtraction, smoothing, and normalization as optional preprocessing
+steps.
 
 Works on **experimental** data (real measurements), not quantum-chemistry
 results.
@@ -24,13 +25,21 @@ RamanFitApp('spectrum.txt') % load a file immediately
 
 ## Features
 
+- **Spectrum type** (File tab): Raman, IR, or UV-Vis — selects the axis
+  wording (`Raman shift`/`Wavenumber (cm^-1)`, or `Wavelength (nm)`/
+  `Photon energy (eV)` for UV-Vis) used throughout the plot and status
+  messages. A labeling preference only: it does not convert the loaded
+  x data, which must already be in the units the dropdown names.
 - Reads `.txt`/`.csv`/`.dat` (plain columns, including "wide" multi-column
   files where each extra column is its own spectrum sharing column 1's
-  Raman-shift axis), `.dpt` (OPUS/Bruker), `.spc` (Galactic/GRAMS binary,
+  x axis), `.dpt` (OPUS/Bruker), `.spc` (Galactic/GRAMS binary,
   also used by Jobin-Yvon/Horiba systems), and `.wdf` (Renishaw WiRE
-  binary).
+  binary) — the latter two are Raman-instrument formats.
 - Cosmic-ray spike removal (Whitaker-Hayes modified Z-score method).
-- Baseline subtraction: **backcor**, **airPLS**, **SNIP**, or **APLS**.
+- Baseline subtraction: **backcor**, **airPLS**, **SNIP**, or **APLS**;
+  for UV-Vis spectra, also a **scattering power-law** background
+  (`A·x^-n`, e.g. Rayleigh `n=4`) with an optional constant offset,
+  exponent either fixed or fit together with the amplitude.
 - Savitzky-Golay smoothing and normalization (max=1 / area=1).
 - Peak shapes: Gaussian, Lorentzian, Pseudo-Voigt, Fano, Pearson VII,
   True Voigt — mixable per fit, each with optional per-parameter Fix and

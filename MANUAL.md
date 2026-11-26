@@ -132,11 +132,22 @@ since it is the single most destructive action in the app (unlike "Remove
 selected spectrum" or "Reset to raw", which always leave at least one
 spectrum's data in place).
 
+**Spectrum type** selects `Raman`, `IR`, or `UV-Vis` — a single setting
+for the whole session (not saved per spectrum, same scope as the baseline
+method below), used to label the plot axes and status messages
+(`Raman shift`/`Wavenumber` in `cm^-1` for Raman/IR; `Wavelength (nm)` or,
+via the **X unit** menu that appears next to it, `Photon energy (eV)` for
+UV-Vis) and to decide whether the scattering baseline method (see
+[Baseline](#baseline-background-subtraction)) is offered. This is a
+*labeling* choice only — switching it does not convert the loaded x data,
+which must already be in the units the selected type/unit names.
+
 ## Range tab
 
-The **analysis range** (cm⁻¹) restricts both the baseline calculation and
-the fit to the selected window only (if not set, the whole spectrum is
-used).
+The analysis-range label reflects the current Spectrum type's unit
+(`cm^-1` for Raman/IR, `nm`/`eV` for UV-Vis) and restricts both the
+baseline calculation and the fit to the selected window only (if not set,
+the whole spectrum is used).
 
 - **Select range (drag on plot)**: press the button, then drag on the
   plot from one end of the desired window to the other.
@@ -218,7 +229,8 @@ smoothing automatically invalidates any unconfirmed preview of the others.
 
 ### Baseline (background subtraction)
 
-Four methods selectable from the **Method** menu:
+Four methods selectable from the **Method** menu (a fifth, **Scattering
+(power-law)**, is offered only when Spectrum type = UV-Vis — see below):
 
 - **backcor** — iterative background estimation with a polynomial and
   asymmetric weights. Parameters: `Order` (polynomial degree, default 5),
@@ -251,6 +263,17 @@ Four methods selectable from the **Method** menu:
   the data, typically needs tuning case by case, like `Lambda` for
   `airPLS`), `Diff ord` (1 or 2, default 2 — the variant recommended by
   the authors), `Max iter` (default 10).
+- **Scattering (power-law)** (UV-Vis only) — fits a Rayleigh/Mie-type
+  scattering background `B(x) = A·x^-n` (optionally `+ C`), the typical
+  shape of the non-absorbing background riding under a UV-Vis spectrum
+  (Rayleigh scattering is `n = 4`; Mie-type scattering is shallower, down
+  to about `n = 0.5`). Parameters: `Exponent n` (default 4), `Fit
+  exponent (nonlinear)` (off by default — when off, `n` is held fixed at
+  the field's value and only the amplitude `A` [and `C`] are solved for
+  by a fast linear fit; when on, `A` and `n` [and `C`] are fit jointly by
+  nonlinear least squares, and the field is updated with the fitted `n`
+  afterward), `Include constant offset C` (off by default). Requires `x
+  > 0` (true of any wavelength or photon-energy axis).
 
 Workflow: **Preview baseline** draws the estimated background as an
 overlay without modifying the data; **Subtract baseline** actually
