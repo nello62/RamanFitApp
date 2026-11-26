@@ -492,34 +492,46 @@ a denominator/total as "undefined" rather than reporting `Inf`.
   - **.mat** — a struct `results` with one field per spectrum (its
     filename, sanitized into a valid MATLAB identifier if needed — the
     original filename is kept as that spectrum's own `.FileName` field),
-    each holding `peak1`, `peak2`, ... sub-structs, e.g.
-    `results.mySpectrum.peak1.Center`, `.FWHM`, `.Height`, `.Area`, plus
-    the shape-specific `.Extra` field when the peak's shape has one
-    (Fano/Pearson VII/True Voigt).
+    each holding:
+    - `peak1`, `peak2`, ... sub-structs, e.g.
+      `results.mySpectrum.peak1.Center`, `.FWHM`, `.Height`, `.Area`, plus
+      the shape-specific `.Extra` field when the peak's shape has one
+      (Fano/Pearson VII/True Voigt).
+    - a `Data` sub-struct with the same curves described in "Saving data
+      (.mat)" below (`.raw`, `.selectedRange`, `.baseline` when one was
+      subtracted, `.backgroundSubtracted`, `.fit`), one set per spectrum.
 
 ## Saving data (.mat)
 
 The saved `.mat` file contains:
 
 - **`data`** (a struct of curves, each with `x`/`y` fields):
-  - `data.raw` — always present, the original spectrum
+  - `data.raw` — always present, the original spectrum (full x range, as
+    loaded)
+  - `data.selectedRange` — always present, the same experimental data
+    restricted to the current analysis range (Range tab) — identical to
+    `data.raw` if no range is set
+  - `data.baseline` — present if a baseline was subtracted in Preprocess:
+    the baseline curve itself, over whichever range it was computed on
   - `data.despiked` — present if spike removal was applied in Preprocess
-  - `data.backsub` — present if a baseline was subtracted in Preprocess
+  - `data.backsub` — present if a baseline was subtracted in Preprocess:
+    the data with that baseline already subtracted out
   - `data.smoothed` — present if smoothing was applied
   - `data.fitted` — present after a fit: the data exactly as used by the
     fit (includes any normalization)
   - `data.background` — present if a polynomial background was fitted
   - `data.peak1`, `data.peak2`, ... — each individual peak's curve
-  - `data.fit` — the total curve (sum of everything)
+  - `data.fit` — the total fitted curve (sum of every peak, plus the
+    polynomial background if one was fitted)
 - **`p1`, `p2`, ...** (one variable per fitted peak): `I` (height),
   `I_err`, `w` (position), `w_err`, `FWHM`, `FWHM_err`, `Shape`, `Area`,
   and the shape-specific extra parameter when present (`Lor` for
   pseudo-Voigt, `q` for Fano, `m` for Pearson VII, `FWHM_L` for true
   Voigt).
 
-If no fit has been run yet, only `data.raw` is saved (and, if applicable,
-`data.backsub`/`data.smoothed`) — fitting first is not required in order
-to save.
+If no fit has been run yet, only `data.raw`/`data.selectedRange` are saved
+(and, if applicable, `data.baseline`/`data.backsub`/`data.smoothed`) —
+fitting first is not required in order to save.
 
 ## Included dependencies
 

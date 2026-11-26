@@ -65,6 +65,16 @@ despikedY = [];
 backsubY = [];
 smoothedY = [];
 
+% The baseline curve most recently subtracted (ONSUBTRACTBASELINE moves it
+% here right before clearing CURRENTBASELINE/CURRENTBASELINEMASK, which it
+% needs cleared for "Preview baseline" to behave correctly next time) --
+% kept purely so "Save data (.mat)" and "Export all results..." can export
+% the baseline itself, not just data that already had it subtracted out.
+% Empty = no baseline has been subtracted this session (or it was since
+% reset/re-loaded).
+lastBaselineX = [];
+lastBaselineY = [];
+
 % Full parameters of the most recently completed fit (peaksTable/
 % resultsTable only show a display-friendly subset -- e.g. the
 % shape-specific "extra" parameter, needed to reconstruct each peak's
@@ -749,6 +759,8 @@ end
         despikedY = [];
         backsubY = [];
         smoothedY = [];
+        lastBaselineX = [];
+        lastBaselineY = [];
         lastFitPeaks = struct('Shape', {}, 'I', {}, 'I_err', {}, 'FWHM', {}, 'FWHM_err', {}, 'x0', {}, 'x0_err', {}, 'ExtraName', {}, 'ExtraValue', {});
         lastFitBgDegree = -1;
         lastFitBgCoeffs = [];
@@ -807,6 +819,8 @@ end
         snap.CurrentSpikeMask = currentSpikeMask;
         snap.DespikedY = despikedY;
         snap.BacksubY = backsubY;
+        snap.LastBaselineX = lastBaselineX;
+        snap.LastBaselineY = lastBaselineY;
         snap.SmoothedY = smoothedY;
         snap.RangeXMin = rangeXMin;
         snap.RangeXMax = rangeXMax;
@@ -842,6 +856,8 @@ end
         currentSpikeMask = snap.CurrentSpikeMask;
         despikedY = snap.DespikedY;
         backsubY = snap.BacksubY;
+        lastBaselineX = snap.LastBaselineX;
+        lastBaselineY = snap.LastBaselineY;
         smoothedY = snap.SmoothedY;
         rangeXMin = snap.RangeXMin;
         rangeXMax = snap.RangeXMax;
@@ -1038,6 +1054,8 @@ end
         despikedY = [];
         backsubY = [];
         smoothedY = [];
+        lastBaselineX = [];
+        lastBaselineY = [];
         lastFitPeaks = struct('Shape', {}, 'I', {}, 'I_err', {}, 'FWHM', {}, 'FWHM_err', {}, 'x0', {}, 'x0_err', {}, 'ExtraName', {}, 'ExtraValue', {});
         lastFitBgDegree = -1;
         lastFitBgCoeffs = [];
@@ -1585,6 +1603,8 @@ end
             end
         end
         workingY(currentBaselineMask) = workingY(currentBaselineMask) - currentBaseline;
+        lastBaselineX = rawX(currentBaselineMask);  % kept for "Save data (.mat)"/"Export all results..." -- see session-state comment above
+        lastBaselineY = currentBaseline;
         currentBaseline = [];
         currentBaselineMask = [];
         clearTag('baselineLine');
@@ -1804,6 +1824,8 @@ end
         despikedY = [];
         backsubY = [];
         smoothedY = [];
+        lastBaselineX = [];
+        lastBaselineY = [];
         lastFitPeaks = struct('Shape', {}, 'I', {}, 'I_err', {}, 'FWHM', {}, 'FWHM_err', {}, 'x0', {}, 'x0_err', {}, 'ExtraName', {}, 'ExtraValue', {});
         lastFitBgDegree = -1;
         lastFitBgCoeffs = [];
@@ -2991,8 +3013,10 @@ end
     % structured as RESULTS.<spectrum>.peak1.Center/.FWHM/... (one field
     % per spectrum, one sub-struct per peak, mirroring "Save data
     % (.mat)..."'s own p1/p2/... peak structs, just nested per spectrum)
-    % -- the save dialog only picks the location/base name, not a choice
-    % between the two, so the .mat form is never missed.
+    % plus RESULTS.<spectrum>.Data.raw/.selectedRange/.baseline/
+    % .backgroundSubtracted/.fit (see BUILDSPECTRUMDATASTRUCT) -- the save
+    % dialog only picks the location/base name, not a choice between the
+    % two, so the .mat form is never missed.
         if isempty(loadedSpectra)
             uialert(fig, 'No spectra loaded.', 'Nothing to export');
             return
@@ -3050,7 +3074,8 @@ end
             results = struct();
             for i = 1:numel(loadedSpectra)
                 rd = loadedSpectra(i).Snapshot.ResultsData;
-                specStruct = struct('FileName', loadedSpectra(i).FileName);
+                specStruct = struct('FileName', loadedSpectra(i).FileName, ...
+                    'Data', buildSpectrumDataStruct(loadedSpectra(i).Snapshot));
                 for row = 1:size(rd, 1)
                     pk = struct('Shape', rd{row,2}, 'Center', rd{row,3}, 'Center_err', rd{row,4}, ...
                         'FWHM', rd{row,5}, 'FWHM_err', rd{row,6}, 'Height', rd{row,7}, 'Height_err', rd{row,8});
@@ -3069,6 +3094,44 @@ end
                 numel(loadedSpectra), csvFile, matFile);
         catch ME
             uialert(fig, ME.message, 'Export error');
+        end
+    end
+
+% -------------------------------------------------------------------------
+    function D = buildSpectrumDataStruct(snap)
+    % Experimental data (within the selected analysis range), the
+    % baseline most recently subtracted, the baseline-subtracted data,
+    % and the total fitted curve for one loaded spectrum's SNAP(shot) --
+    % the per-spectrum companion to "Save data (.mat)..."'s own DATA
+    % struct, built from CAPTURESPECTRUMSNAPSHOT's fields since
+    % ONEXPORTALLRESULTS loops over every loaded spectrum without
+    % switching the live state to each one in turn.
+        x = snap.RawX;
+        y = snap.RawY;
+        if isempty(snap.RangeXMin)
+            mask = true(size(x));
+        else
+            mask = x >= snap.RangeXMin & x <= snap.RangeXMax;
+        end
+        D = struct();
+        D.raw = struct('x', x, 'y', y);
+        D.selectedRange = struct('x', x(mask), 'y', y(mask));
+        if ~isempty(snap.LastBaselineX)
+            D.baseline = struct('x', snap.LastBaselineX, 'y', snap.LastBaselineY);
+        end
+        if ~isempty(snap.BacksubY)
+            D.backgroundSubtracted = struct('x', x, 'y', snap.BacksubY);
+        end
+        if ~isempty(snap.LastFitPeaks)
+            totalFit = zeros(size(x));
+            if snap.LastFitBgDegree >= 0
+                totalFit = totalFit + polyval(snap.LastFitBgCoeffs, x);
+            end
+            for k = 1:numel(snap.LastFitPeaks)
+                pk = snap.LastFitPeaks(k);
+                totalFit = totalFit + peakModel(x, pk.Shape, pk.I, pk.FWHM, pk.x0, pk.ExtraValue);
+            end
+            D.fit = struct('x', x, 'y', totalFit);
         end
     end
 
@@ -3167,7 +3230,9 @@ end
     % only included if a fit has actually been run (LASTFITPEAKS is empty
     % otherwise). Curves are evaluated on RAWX throughout, so every field
     % lines up point-for-point for direct comparison/plotting outside the
-    % app.
+    % app. SELECTEDRANGE and BASELINE are the exceptions, since they're
+    % only defined over the selected analysis range / the range the
+    % baseline was last computed on.
         if isempty(rawX)
             uialert(fig, 'Load a spectrum first.', 'Nothing to save');
             return
@@ -3179,6 +3244,11 @@ end
 
         S = struct();
         S.data.raw = struct('x', rawX, 'y', rawY);
+        mask = rangeMask();
+        S.data.selectedRange = struct('x', rawX(mask), 'y', rawY(mask));
+        if ~isempty(lastBaselineX)
+            S.data.baseline = struct('x', lastBaselineX, 'y', lastBaselineY);
+        end
         if ~isempty(despikedY)
             S.data.despiked = struct('x', rawX, 'y', despikedY);
         end

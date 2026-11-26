@@ -67,8 +67,11 @@ RamanFitApp('spectrum.txt') % load a file immediately
 - Export: results table as CSV (single spectrum), or combined across
   every loaded spectrum as **both** CSV and `.mat` in one go (no format
   to pick — "Export all results..." always writes both), PDF/PNG
-  figure, and a `.mat` file with the raw/processed data and every
-  fitted peak's parameters (+ errors).
+  figure, and a `.mat` file ("Save data..." for the active spectrum, or
+  "Export all results..." for every loaded one) with the experimental
+  data (both the full file and just the selected analysis range), the
+  baseline most recently subtracted, the baseline-subtracted data, the
+  total fitted curve, and every fitted peak's parameters (+ errors).
 
 See [`MANUAL.md`](MANUAL.md) for the full user manual.
 
